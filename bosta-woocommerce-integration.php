@@ -91,7 +91,6 @@ final class BSI_Main_Plugin {
 		require_once BOSTA_WC_PLUGIN_DIR . 'includes/class-bosta-webhook.php';
 		require_once BOSTA_WC_PLUGIN_DIR . 'includes/class-bosta-cod-handler.php';
 		require_once BOSTA_WC_PLUGIN_DIR . 'includes/class-bosta-admin-ui.php';
-		require_once BOSTA_WC_PLUGIN_DIR . 'includes/class-bosta-dashboard-widget.php';
 		require_once BOSTA_WC_PLUGIN_DIR . 'includes/class_payment_handler.php';
 		require_once BOSTA_WC_PLUGIN_DIR . 'includes/class-bosta-returns-handler.php';
 		require_once BOSTA_WC_PLUGIN_DIR . 'includes/class-bsi-product-sync.php';
@@ -100,7 +99,6 @@ final class BSI_Main_Plugin {
 		if (is_admin()) {
 			new BSI_Settings();
 			new BSI_Admin_UI();
-			new BSI_Dashboard_Widget();
 			new BSI_Product_Sync_Admin();
 		}
 
@@ -189,11 +187,6 @@ final class BSI_Main_Plugin {
 	private function clear_plugin_cache() {
 		// Clear WP object cache
 		wp_cache_flush();
-
-		// Delete user column preferences to reset hidden columns
-		global $wpdb;
-		$wpdb->query("DELETE FROM {$wpdb->usermeta} WHERE meta_key LIKE '%managewoocommerce_page_wc-orderscolumnshidden%'");
-		$wpdb->query("DELETE FROM {$wpdb->usermeta} WHERE meta_key LIKE '%manageedit-shop_ordercolumnshidden%'");
 
 		// Set flag that plugin was updated
 		update_option('bosta_wc_last_update', BOSTA_WC_VERSION);
