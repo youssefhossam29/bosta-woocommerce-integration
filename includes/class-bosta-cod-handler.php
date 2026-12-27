@@ -1,7 +1,9 @@
 <?php
 /**
- * Bosta COD Handler
- * Handles Cash on Delivery collection for both automatic (webhook) and manual scenarios
+ * Bosta & J&T COD Handler
+ * Handles Cash on Delivery collection for both automatic (webhook) and manual scenarios.
+ *
+ * @version 3.0.0
  */
 
 if (!defined('ABSPATH')) {
@@ -10,37 +12,54 @@ if (!defined('ABSPATH')) {
 
 class BSI_COD_Handler {
 
+    /**
+     * Prevents handle_manual_collection() from overwriting automatic webhook collections.
+     *
+     * @var bool
+     */
+    private static $is_auto_collecting = false;
+
     public function __construct() {
-        // Handle automatic COD collection from webhook
+        // Handle automatic COD collection from Bosta and J&T webhooks
         add_action('bosta_handle_cod_collection', [$this, 'handle_automatic_collection'], 10, 2);
+        add_action('jnt_handle_cod_collection', [$this, 'handle_automatic_collection'], 10, 2);
         
         // Handle manual COD collection using the correct hook
         add_action('woocommerce_order_status_changed', [$this, 'handle_status_change'], 10, 4);
     }
 
     /**
-     * Handle automatic COD collection (from Bosta webhook)
+     * Handle automatic COD collection (from Bosta or J&T webhook)
      */
     public function handle_automatic_collection($order, $data) {
         if (!$order instanceof WC_Order) {
             return;
         }
 
-        $collected_amount = !empty($data['codAmount']) ? floatval($data['codAmount']) : floatval($order->get_total());
-        $collection_date = $this->get_current_datetime();
+        $collected_amount = isset($data['codAmount']) && $data['codAmount'] !== ''
+            ? floatval($data['codAmount'])
+            : floatval($order->get_total());
+        $carrier          = !empty($data['carrier_name']) ? sanitize_text_field($data['carrier_name']) : 'بوسطة';
+        $collection_date  = $this->get_current_datetime();
 
-        // Update order status
-        $order->update_status('cod_collected');
+        // Save metadata BEFORE updating status so any status-change listener sees the collector.
+        self::$is_auto_collecting = true;
+        try {
+            $this->save_cod_metadata($order, $collected_amount, $carrier, $collection_date);
 
-        // Add order note
-        $order->add_order_note(sprintf(
-            __('تم تحصيل مبلغ %s جنيه من العميل عن طريق بوسطة بتاريخ %s', 'bosta-woocommerce'),
-            number_format($collected_amount, 2),
-            date_i18n('Y-m-d H:i', strtotime($collection_date))
-        ));
+            // Update order status
+            $order->update_status('cod_collected');
 
-        // Save meta data
-        $this->save_cod_metadata($order, $collected_amount, 'بوسطة', $collection_date);
+            // Add order note
+            $order->add_order_note(sprintf(
+                __('تم تحصيل مبلغ %s جنيه من العميل عن طريق %s بتاريخ %s', 'bosta-woocommerce'),
+                number_format($collected_amount, 2),
+                $carrier,
+                date_i18n('Y-m-d H:i', strtotime($collection_date))
+            ));
+        } finally {
+            self::$is_auto_collecting = false;
+        }
 
         // Trigger action for extensions
         do_action('bosta_cod_collected', $order, $collected_amount, 'automatic');
@@ -73,14 +92,19 @@ class BSI_COD_Handler {
             return;
         }
 
+        // Skip if currently inside automatic webhook COD collection
+        if (self::$is_auto_collecting) {
+            return;
+        }
+
         // Confirm it's a manual action
         $current_user = wp_get_current_user();
         if (empty($current_user->ID)) {
             return;
         }
 
-        // Check if already processed by webhook
-        if ($order->get_meta('cod_collected_by') === 'بوسطة') {
+        // Check if already processed by Bosta or J&T webhook
+        if (in_array($order->get_meta('cod_collected_by'), ['بوسطة', 'J&T Express'], true)) {
             return;
         }
 

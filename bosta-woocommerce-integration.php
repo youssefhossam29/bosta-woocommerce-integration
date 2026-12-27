@@ -48,7 +48,9 @@ final class BSI_Main_Plugin {
 		add_action('plugins_loaded', [$this, 'load_dependencies'], 11);
 		add_action('init', [$this, 'load_textdomain']);
 		add_action('init', [$this, 'register_order_statuses']);
+		add_action('init', [$this, 'register_jnt_fallback_statuses'], 99);
 		add_filter('wc_order_statuses', [$this, 'add_custom_statuses_to_list']);
+		add_filter('wc_order_statuses', [$this, 'add_jnt_fallback_statuses_to_list'], 99);
 		add_action('admin_notices', [$this, 'show_update_notice']);
 
 		register_activation_hook(__FILE__, [$this, 'activate']);
@@ -72,7 +74,7 @@ final class BSI_Main_Plugin {
 		if (get_transient('bosta_wc_updated_notice')) {
 			?>
 			<div class="notice notice-success is-dismissible">
-				<p><strong>Bosta WooCommerce Integration:</strong> تم تحديث البلاجن بنجاح! عمود بوسطة مفعّل الآن في قائمة الطلبات.</p>
+				<p><strong>Bosta &amp; J&amp;T WooCommerce Integration (v<?php echo esc_html(BOSTA_WC_VERSION); ?>):</strong> تم تحديث البلاجن بنجاح مع دعم ربط J&amp;T Express Egypt بجانب بوسطة.</p>
 			</div>
 			<?php
 			delete_transient('bosta_wc_updated_notice');
@@ -89,6 +91,8 @@ final class BSI_Main_Plugin {
 		require_once BOSTA_WC_PLUGIN_DIR . 'includes/class-bosta-order-status.php';
 		require_once BOSTA_WC_PLUGIN_DIR . 'includes/class-bosta-permissions.php';
 		require_once BOSTA_WC_PLUGIN_DIR . 'includes/class-bosta-webhook.php';
+		require_once BOSTA_WC_PLUGIN_DIR . 'includes/class-jnt-api-client.php';
+		require_once BOSTA_WC_PLUGIN_DIR . 'includes/class-jnt-webhook.php';
 		require_once BOSTA_WC_PLUGIN_DIR . 'includes/class-bosta-cod-handler.php';
 		require_once BOSTA_WC_PLUGIN_DIR . 'includes/class-bosta-admin-ui.php';
 		require_once BOSTA_WC_PLUGIN_DIR . 'includes/class_payment_handler.php';
@@ -105,6 +109,8 @@ final class BSI_Main_Plugin {
 		new BSI_Order_Status_Manager();
 		new BSI_Permissions_Manager();
 		new BSI_Webhook_Handler();
+		new BSI_JNT_API_Client();
+		new BSI_JNT_Webhook_Handler();
 		new BSI_COD_Handler();
 		new BSI_Payment_Handler();
 		BSI_Returns_Handler::init();
@@ -153,6 +159,30 @@ final class BSI_Main_Plugin {
 		}
 	}
 
+	/**
+	 * Register J&T statuses strictly as late fallbacks (priority 99) so
+	 * Custom Order Status for WooCommerce always registers its custom labels first.
+	 */
+	public function register_jnt_fallback_statuses() {
+		$jnt_fallback_statuses = [
+			'ready_ship_jnt' => _x('جاهز للشحن (J&T)', 'Order status', 'bosta-woocommerce'),
+			'sent_to_jnt'    => _x('تم الإرسال الي J&T (بانتظار الاستلام)', 'Order status', 'bosta-woocommerce'),
+			'handed_to_jnt'  => _x('تم استلام الطلب من J&T', 'Order status', 'bosta-woocommerce'),
+			'sync-jnt-prob'  => _x('مشكلة ربط J&T', 'Order status', 'bosta-woocommerce'),
+		];
+
+		foreach ($jnt_fallback_statuses as $status => $label) {
+			if (!get_post_status_object('wc-' . $status)) {
+				register_post_status('wc-' . $status, [
+					'label'                     => $label,
+					'public'                    => true,
+					'show_in_admin_status_list' => true,
+					'label_count'               => _n_noop($label . ' <span class="count">(%s)</span>', $label . ' <span class="count">(%s)</span>', 'bosta-woocommerce'),
+				]);
+			}
+		}
+	}
+
 	public function add_custom_statuses_to_list($order_statuses) {
 		$new_statuses = [
 			'wc-awaiting_confirm' => _x('بانتظار التأكيد', 'Order status', 'bosta-woocommerce'),
@@ -168,6 +198,27 @@ final class BSI_Main_Plugin {
 		];
 
 		return array_merge($order_statuses, $new_statuses);
+	}
+
+	/**
+	 * Append J&T statuses to WooCommerce order statuses list strictly as late fallbacks (priority 99)
+	 * so Custom Order Status for WooCommerce labels are never overridden.
+	 */
+	public function add_jnt_fallback_statuses_to_list($order_statuses) {
+		$jnt_fallback_statuses = [
+			'wc-ready_ship_jnt' => _x('جاهز للشحن (J&T)', 'Order status', 'bosta-woocommerce'),
+			'wc-sent_to_jnt'    => _x('تم الإرسال الي J&T (بانتظار الاستلام)', 'Order status', 'bosta-woocommerce'),
+			'wc-handed_to_jnt'  => _x('تم استلام الطلب من J&T', 'Order status', 'bosta-woocommerce'),
+			'wc-sync-jnt-prob'  => _x('مشكلة ربط J&T', 'Order status', 'bosta-woocommerce'),
+		];
+
+		foreach ($jnt_fallback_statuses as $key => $label) {
+			if (!isset($order_statuses[$key])) {
+				$order_statuses[$key] = $label;
+			}
+		}
+
+		return $order_statuses;
 	}
 
 	public function activate() {

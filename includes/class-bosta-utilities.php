@@ -1,7 +1,9 @@
 <?php
 /**
- * Bosta Utilities
- * Helper functions and utilities for the plugin
+ * Bosta & J&T Utilities
+ * Helper functions and utilities for the plugin.
+ *
+ * @version 3.0.0
  */
 
 if (!defined('ABSPATH')) {
@@ -61,5 +63,60 @@ class BSI_Utilities {
         $entry .= "\n";
 
         @file_put_contents($log_file, $entry, FILE_APPEND | LOCK_EX);
+    }
+
+    /**
+     * Write a line to a protected J&T log file under wp-content/jnt-logs/.
+     *
+     * @param string $filename Log filename ('errors.log' or 'webhook.log').
+     * @param string $level    Log level label.
+     * @param string $message  Log message.
+     * @param array  $context  Optional context data.
+     */
+    private static function write_jnt_log($filename, $level, $message, $context = []) {
+        $log_dir = WP_CONTENT_DIR . '/jnt-logs';
+
+        if (!is_dir($log_dir)) {
+            wp_mkdir_p($log_dir);
+            $htaccess_file = $log_dir . '/.htaccess';
+            if (!file_exists($htaccess_file)) {
+                @file_put_contents($htaccess_file, "deny from all\n");
+            }
+            $index_file = $log_dir . '/index.php';
+            if (!file_exists($index_file)) {
+                @file_put_contents($index_file, "<?php\n// Silence is golden.\n");
+            }
+        }
+
+        $log_file  = $log_dir . '/' . $filename;
+        $timestamp = current_time('mysql');
+        $entry     = sprintf("[%s] [%s] %s", $timestamp, $level, $message);
+
+        if (!empty($context)) {
+            $entry .= ' | ' . json_encode($context, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        }
+        $entry .= "\n";
+
+        @file_put_contents($log_file, $entry, FILE_APPEND | LOCK_EX);
+    }
+
+    /**
+     * Log J&T error message to wp-content/jnt-logs/errors.log.
+     *
+     * @param string $message Log message.
+     * @param array  $context Optional context data.
+     */
+    public static function log_jnt($message, $context = []) {
+        self::write_jnt_log('errors.log', 'ERROR', $message, $context);
+    }
+
+    /**
+     * Log J&T webhook event to wp-content/jnt-logs/webhook.log.
+     *
+     * @param string $message Log message.
+     * @param array  $context Optional context data.
+     */
+    public static function log_jnt_webhook($message, $context = []) {
+        self::write_jnt_log('webhook.log', 'WEBHOOK', $message, $context);
     }
 }

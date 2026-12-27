@@ -1,7 +1,9 @@
 <?php
 /**
- * Bosta Admin UI
- * Handles admin interface enhancements like tracking buttons and order meta display
+ * Bosta & J&T Admin UI
+ * Handles admin interface enhancements like tracking buttons and order meta display.
+ *
+ * @version 3.0.0
  */
 
 if (!defined('ABSPATH')) {
@@ -13,6 +15,7 @@ class BSI_Admin_UI {
     public function __construct() {
         add_action('admin_footer', [$this, 'add_tracking_button']);
         add_action('woocommerce_admin_order_data_after_order_details', [$this, 'display_bosta_info']);
+        add_action('woocommerce_admin_order_data_after_order_details', [$this, 'display_jnt_info']);
         add_action('admin_enqueue_scripts', [$this, 'enqueue_admin_styles']);
 
         // Add columns for both HPOS and legacy systems
@@ -155,6 +158,112 @@ class BSI_Admin_UI {
                     <?php echo esc_html(date_i18n('Y-m-d H:i', strtotime($sync_date))); ?>
                 </p>
             <?php endif; ?>
+        </div>
+        <?php
+    }
+
+    /**
+     * Display J&T Express information card in admin order page (only for orders with jtawb).
+     */
+    public function display_jnt_info($order) {
+        if (!$order instanceof WC_Order) {
+            return;
+        }
+
+        $jtawb = trim((string) $order->get_meta('jtawb', true));
+        if ($jtawb === '') {
+            return;
+        }
+
+        $jtorder         = trim((string) $order->get_meta('jtorder', true));
+        $last_scan_code  = trim((string) $order->get_meta('_jnt_last_scan_code', true));
+        $last_scan_type  = trim((string) $order->get_meta('_jnt_last_scan_type', true));
+        $last_scan_time  = trim((string) $order->get_meta('_jnt_last_scan_time', true));
+        $abnormal_reason = trim((string) $order->get_meta('_jnt_abnormal_reason', true));
+        $subscribed_awb  = trim((string) $order->get_meta('_jnt_trace_subscribed_awb', true));
+        $can_open_jnt    = current_user_can('manage_options');
+        $jnt_track_page  = admin_url('admin.php?page=main_page');
+        ?>
+        <div class="jnt-order-info" style="margin-top: 20px; padding: 15px; background: #fef2f2; border-left: 4px solid #dc2626; border-radius: 4px;">
+            <h4 style="margin: 0 0 10px 0; color: #991b1b;">
+                <span class="dashicons dashicons-location-alt" style="font-size: 18px; vertical-align: middle;"></span>
+                <?php _e('معلومات الشحن - J&T Express', 'bosta-woocommerce'); ?>
+            </h4>
+
+            <p style="margin: 5px 0;">
+                <strong><?php _e('رقم البوليصة (jtawb):', 'bosta-woocommerce'); ?></strong>
+                <code><?php echo esc_html($jtawb); ?></code>
+            </p>
+
+            <?php if ($jtorder !== ''): ?>
+                <p style="margin: 5px 0;">
+                    <strong><?php _e('الرقم المرجعي (jtorder):', 'bosta-woocommerce'); ?></strong>
+                    <code><?php echo esc_html($jtorder); ?></code>
+                </p>
+            <?php endif; ?>
+
+            <?php if ($last_scan_code !== '' || $last_scan_type !== ''): ?>
+                <p style="margin: 5px 0;">
+                    <strong><?php _e('آخر تحديث Webhook:', 'bosta-woocommerce'); ?></strong>
+                    <?php
+                    echo esc_html(trim($last_scan_type . ($last_scan_code !== '' ? ' (' . $last_scan_code . ')' : '')));
+                    if ($last_scan_time !== '') {
+                        echo ' — <small>' . esc_html($last_scan_time) . '</small>';
+                    }
+                    ?>
+                </p>
+            <?php endif; ?>
+
+            <?php if ($abnormal_reason !== ''): ?>
+                <p style="margin: 5px 0; color: #b45309;">
+                    <strong><?php _e('ملاحظة مشكلة الشحن:', 'bosta-woocommerce'); ?></strong>
+                    <?php echo esc_html($abnormal_reason); ?>
+                </p>
+            <?php endif; ?>
+
+            <p style="margin: 5px 0;">
+                <strong><?php _e('اشتراك التتبع:', 'bosta-woocommerce'); ?></strong>
+                <?php if ($subscribed_awb === $jtawb): ?>
+                    <span style="color: #16a34a;">✓ <?php _e('مفعّل', 'bosta-woocommerce'); ?></span>
+                <?php else: ?>
+                    <span style="color: #64748b;"><?php _e('غير مشترك بعد', 'bosta-woocommerce'); ?></span>
+                <?php endif; ?>
+            </p>
+
+            <p style="margin: 10px 0 0 0;">
+                <?php if ($can_open_jnt): ?>
+                    <button type="button"
+                            class="button button-secondary bsi-jnt-open-tracking"
+                            data-awb="<?php echo esc_attr($jtawb); ?>"
+                            data-url="<?php echo esc_url($jnt_track_page); ?>">
+                        <span class="dashicons dashicons-visibility" style="margin-top:3px;"></span>
+                        <?php _e('تتبع الشحنة في J&T ARAB', 'bosta-woocommerce'); ?>
+                    </button>
+                    <script type="text/javascript">
+                    jQuery(function($) {
+                        $('.bsi-jnt-open-tracking').off('click.bsiJnt').on('click.bsiJnt', function() {
+                            var $f = $('<form>', {
+                                method: 'POST',
+                                action: $(this).data('url'),
+                                target: '_blank',
+                                style: 'display:none;'
+                            }).append($('<input>', {
+                                type: 'hidden',
+                                name: 'tracking',
+                                value: $(this).data('awb')
+                            }));
+                            $('body').append($f);
+                            $f.trigger('submit').remove();
+                        });
+                    });
+                    </script>
+                <?php else: ?>
+                    <a href="https://www.jtexpress-eg.com/" target="_blank" rel="noopener noreferrer" class="button button-secondary">
+                        <span class="dashicons dashicons-external" style="margin-top:3px;"></span>
+                        <?php _e('صفحة تتبع J&T الرسمية', 'bosta-woocommerce'); ?>
+                    </a>
+                <?php endif; ?>
+            </p>
         </div>
         <?php
     }
