@@ -1,8 +1,8 @@
-# Bosta & J&T WooCommerce Status & Returns Integration (v3.0.0)
+# Bosta & J&T WooCommerce Status & Returns Integration (v3.0.1)
 
 A comprehensive, production-ready integration plugin connecting **WooCommerce** with **Bosta** and **J&T Express Egypt** shipping services. Designed specifically for e-commerce operations in Egypt and the MENA region, it provides end-to-end automation for order lifecycle management, role-based status access, cash-on-delivery (COD) collection tracking, and Bosta customer return pickups — with **complete isolation** between Bosta and J&T Express workflows.
 
-**Current Version:** `3.0.0`
+**Current Version:** `3.0.1`
 
 ---
 
@@ -80,13 +80,16 @@ Official support for Bosta **Customer Return Pickup (Type 25)** deliveries:
 
 ---
 
-### 6. Product & Real-Time Stock Synchronization (v2.0)
+### 6. Product & Real-Time Stock Synchronization (v2.0 / v3.0.1)
 Advanced bidirectional synchronization between WooCommerce products and **Bosta API v2**:
 * **Batched Catalogue Migration:** Syncs hundreds of store products in safe, automated batches of 10 items with a live AJAX progress modal to eliminate gateway timeouts (504 errors).
 * **Instant Stock Decrement on Order:** Hooks into `woocommerce_product_set_stock` and `woocommerce_variation_set_stock` to immediately reflect stock changes caused by checkouts and returns on Bosta.
 * **Variable Products Support:** Resolves attributes (`optionsOrder`), maps individual variation IDs, sends targeted `editedVariances` updates, and automatically inherits parent stock for unassigned variants.
 * **0ms Fast Skip:** Automatically skips already-migrated products upon subsequent sync runs, saving server resources and API quota.
 * **Product Admin Integration:** Displays sync indicators, Bosta product links, and manual one-click sync buttons directly in the WooCommerce Products table and edit screens.
+* **Duplicate Product Isolation (v3.0.1):** Hooks into `woocommerce_product_duplicate_before_save` and `woocommerce_product_duplicate` to automatically strip `_bosta_product_id`, `_bosta_variation_ids_map`, and `_bosta_sku` from cloned products and child variations before/after save so duplicated products always receive an independent Bosta product ID upon publishing.
+* **Self-Healing Duplicate & Missing ID Recovery (v3.0.1):** Automatically detects and unlinks shared `_bosta_product_id` conflicts (even from external CSV/SQL imports) without overwriting the original Bosta product record, and auto-recovers from Bosta `Product not found.` (`errorCode: 16000`) responses by purging stale IDs and recreating the product seamlessly.
+* **Safe Trash Deletion & Single-Request Hook Override (v3.0.1):** Defers official `Bosta_Product_Sync` hook removal to `init` (priority `20`) to eliminate duplicate `PUT` API calls on product save, and guards `before_delete_post` so emptying trashed clones never deletes a Bosta product still referenced by another post.
 
 ---
 
@@ -172,6 +175,13 @@ apply_filters('bosta_state_mapping', $status_map);
 ---
 
 ## Changelog
+
+### Version 3.0.1 (2026-12-27)
+* **Fixed:** Stripped `_bosta_product_id`, `_bosta_variation_ids_map`, and `_bosta_sku` automatically during WooCommerce **Duplicate Product** (`woocommerce_product_duplicate_before_save` & `woocommerce_product_duplicate`, including child variations) so cloned products never inherit the original product's Bosta record.
+* **Added:** Self-healing duplicate `_bosta_product_id` guard (`BSI_Product_Sync::unlink_if_duplicate_bosta_id()`) across real-time create/update hooks, single-product AJAX sync, and batch sync (`stock` & `new_only`) to prevent external clones/imports from overwriting the rightful owner's Bosta product.
+* **Added:** Automatic self-recovery in `BSI_Product_Sync::update_single_product_on_bosta()` when Bosta returns `Product not found.` (`errorCode: 16000`), automatically clearing the stale `_bosta_product_id` and recreating the product (and variation map) on Bosta without failing batch syncs.
+* **Fixed:** Deferred removal of official `Bosta_Product_Sync` hooks (`handle_product_create`, `handle_product_update`, `handle_product_delete`) to `init` at priority `20` (after official plugin registration at priority `10`), eliminating duplicate `PUT` API requests on product updates.
+* **Added:** Safe `before_delete_post` handler (`BSI_Product_Sync::handle_product_delete()`) that blocks deleting a remote Bosta product if another WooCommerce post still references the same `_bosta_product_id`.
 
 ### Version 3.0.0 (2026-12-27)
 * **Added:** Independent J&T Express Egypt Open Platform API client (`includes/class-jnt-api-client.php`) supporting `trace/subscribe` and 3-call Sandbox Joint Debugging (`UEG000000190252`).

@@ -3,7 +3,7 @@
  * Plugin Name: Bosta WooCommerce Status Integration
  * Plugin URI: https://github.com/youssefhossam29/bosta-woocommerce-integration
  * Description: Complete integration between WooCommerce and Bosta shipping service with role-based permissions, webhook automation, order status management, and returns handling
- * Version: 3.0.0
+ * Version: 3.0.1
  * Author: Youssef Hossam
  * Author URI: https://github.com/youssefhossam29
  * Text Domain: bosta-woocommerce
@@ -23,7 +23,7 @@ if (!defined('ABSPATH')) {
 }
 
 // Define plugin constants
-define('BOSTA_WC_VERSION', '3.0.0');
+define('BOSTA_WC_VERSION', '3.0.1');
 define('BOSTA_WC_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('BOSTA_WC_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('BOSTA_WC_PLUGIN_FILE', __FILE__);

@@ -18,6 +18,7 @@
  *
  * @package BSI_Product_Sync
  * @since   1.2.0
+ * @version 3.0.1
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -51,13 +52,20 @@ class BSI_Product_Sync {
 	 * Must be called once (from the main plugin file) after plugins_loaded.
 	 */
 	public static function init() {
-		// Replace unenhanced official plugin hooks with our robust handlers
-		remove_action( 'woocommerce_new_product', [ 'Bosta_Product_Sync', 'handle_product_create' ], 10 );
-		remove_action( 'woocommerce_update_product', [ 'Bosta_Product_Sync', 'handle_product_update' ], 10 );
+		// Override official Bosta_Product_Sync hooks AFTER official plugin registers them on 'init' (priority 10)
+		add_action( 'init', [ __CLASS__, 'override_official_product_sync_hooks' ], 20 );
+		if ( did_action( 'init' ) ) {
+			self::override_official_product_sync_hooks();
+		}
 
-		// Real-time hooks for newly published products and updated products
+		// Real-time hooks for newly published products, updated products, and safe product deletion
 		add_action( 'woocommerce_new_product',    [ __CLASS__, 'handle_product_create' ], 10, 1 );
 		add_action( 'woocommerce_update_product', [ __CLASS__, 'handle_product_update' ], 10, 1 );
+		add_action( 'before_delete_post',         [ __CLASS__, 'handle_product_delete' ], 10, 1 );
+
+		// Strip Bosta metadata immediately when duplicating a product in WooCommerce
+		add_action( 'woocommerce_product_duplicate_before_save', [ __CLASS__, 'handle_product_duplicate_before_save' ], 10, 2 );
+		add_action( 'woocommerce_product_duplicate',             [ __CLASS__, 'handle_product_duplicate_after_save' ], 10, 2 );
 
 		// Real-time stock sync hooks (checkout order stock reduction, manual stock changes)
 		add_action( 'woocommerce_product_set_stock',   [ __CLASS__, 'schedule_stock_sync' ] );
@@ -71,6 +79,16 @@ class BSI_Product_Sync {
 		add_action( 'wp_ajax_bsi_sync_batch',      [ __CLASS__, 'ajax_sync_batch' ] );
 		add_action( 'wp_ajax_bsi_get_sync_status', [ __CLASS__, 'ajax_get_sync_status' ] );
 		add_action( 'wp_ajax_bsi_sync_single',     [ __CLASS__, 'ajax_sync_single' ] );
+	}
+
+	/**
+	 * Remove official Bosta_Product_Sync hooks after Bosta registers them on 'init' (priority 10),
+	 * preventing double API requests on save and unsafe unguarded deletions on trash empty.
+	 */
+	public static function override_official_product_sync_hooks() {
+		remove_action( 'woocommerce_new_product',    [ 'Bosta_Product_Sync', 'handle_product_create' ], 10 );
+		remove_action( 'woocommerce_update_product', [ 'Bosta_Product_Sync', 'handle_product_update' ], 10 );
+		remove_action( 'before_delete_post',         [ 'Bosta_Product_Sync', 'handle_product_delete' ], 10 );
 	}
 
 	// ==================================================================
@@ -159,6 +177,9 @@ class BSI_Product_Sync {
 
 		foreach ( $product_ids as $pid ) {
 			$bosta_id = get_post_meta( $pid, self::META_BOSTA_PRODUCT_ID, true );
+			if ( ! empty( $bosta_id ) && self::unlink_if_duplicate_bosta_id( $pid, $bosta_id ) ) {
+				$bosta_id = '';
+			}
 			if ( empty( $bosta_id ) ) {
 				$unsynced[] = $pid;
 			} else {
@@ -232,13 +253,6 @@ class BSI_Product_Sync {
 						$single_res = self::sync_single_product_to_bosta( $product );
 						if ( ! empty( $single_res['success'] ) ) {
 							$processed++;
-							$b_id = get_post_meta( $pid, self::META_BOSTA_PRODUCT_ID, true );
-							if ( $product->is_type( 'variable' ) && ! empty( $b_id ) ) {
-								$b_data = Bosta_Product_Sync::fetch_product_from_bosta( $b_id );
-								if ( ! empty( $b_data ) ) {
-									self::save_variation_id_map( $pid, $b_data );
-								}
-							}
 						} else {
 							$err_msg   = isset( $single_res['message'] ) ? $single_res['message'] : 'Unknown error';
 							$errors[]  = sprintf( 'Failed to create product #%d (%s): %s', $pid, $product->get_name(), $err_msg );
@@ -372,19 +386,10 @@ class BSI_Product_Sync {
 		$bosta_id = get_post_meta( $product_id, self::META_BOSTA_PRODUCT_ID, true );
 
 		$result = ! empty( $bosta_id )
-			? Bosta_Product_Sync::update_single_product_on_bosta( $product, $bosta_id )
+			? self::update_single_product_on_bosta( $product, $bosta_id )
 			: self::sync_single_product_to_bosta( $product );
 
 		if ( $result['success'] ) {
-			if ( empty( $bosta_id ) && $product->is_type( 'variable' ) ) {
-				$new_bosta_id = get_post_meta( $product_id, self::META_BOSTA_PRODUCT_ID, true );
-				if ( ! empty( $new_bosta_id ) ) {
-					$b_data = Bosta_Product_Sync::fetch_product_from_bosta( $new_bosta_id );
-					if ( ! empty( $b_data ) ) {
-						self::save_variation_id_map( $product_id, $b_data );
-					}
-				}
-			}
 			wp_send_json_success( [ 'message' => 'تمت مزامنة المنتج بنجاح.' ] );
 		} else {
 			wp_send_json_error( [ 'message' => $result['message'] ] );
@@ -745,6 +750,10 @@ class BSI_Product_Sync {
 	 * @return array
 	 */
 	public static function sync_single_product_to_bosta( $product ) {
+		if ( ! self::official_plugin_ready() ) {
+			return [ 'success' => false, 'message' => 'البلاجن الرسمية لبوسطة غير متاحة.' ];
+		}
+
 		$api_key = bosta_get_api_key();
 		if ( empty( $api_key ) ) {
 			return [ 'success' => false, 'message' => 'مفتاح API لبوسطة غير موجود.' ];
@@ -774,6 +783,11 @@ class BSI_Product_Sync {
 				update_post_meta( $product->get_id(), self::META_BOSTA_PRODUCT_ID, $created['id'] );
 				if ( ! empty( $created['productsVariances'] ) ) {
 					self::save_variation_id_map( $product->get_id(), $created );
+				} elseif ( $product->is_type( 'variable' ) && self::official_plugin_ready() ) {
+					$b_data = Bosta_Product_Sync::fetch_product_from_bosta( $created['id'] );
+					if ( ! empty( $b_data ) ) {
+						self::save_variation_id_map( $product->get_id(), $b_data );
+					}
 				}
 			}
 		}
@@ -782,18 +796,109 @@ class BSI_Product_Sync {
 	}
 
 	/**
+	 * Self-healing duplicate guard: checks whether $bosta_product_id is shared with another
+	 * WooCommerce product in wp_postmeta. If shared and $product_or_id is NOT the rightful owner,
+	 * unlinks the duplicate Bosta metadata from it and returns true.
+	 *
+	 * @param WC_Product|int $product_or_id
+	 * @param int|string     $bosta_product_id
+	 * @return bool True if current product was a duplicate clone and got unlinked.
+	 */
+	public static function unlink_if_duplicate_bosta_id( $product_or_id, $bosta_product_id ) {
+		global $wpdb;
+
+		$product_id = ( $product_or_id instanceof WC_Product ) ? (int) $product_or_id->get_id() : intval( $product_or_id );
+		$bosta_id   = trim( (string) $bosta_product_id );
+
+		if ( $product_id <= 0 || $bosta_id === '' ) {
+			return false;
+		}
+
+		$sharing_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT post_id
+				 FROM {$wpdb->postmeta}
+				 WHERE meta_key = %s
+				   AND meta_value = %s
+				 ORDER BY post_id ASC",
+				self::META_BOSTA_PRODUCT_ID,
+				$bosta_id
+			)
+		);
+
+		$sharing_ids = array_values( array_unique( array_map( 'intval', (array) $sharing_ids ) ) );
+
+		if ( count( $sharing_ids ) <= 1 ) {
+			return false;
+		}
+
+		// Conflict detected — determine rightful owner:
+		// 1. Match Bosta's stored referenceId (e.g. "WC-33438") if available.
+		$owner_id = 0;
+		if ( self::official_plugin_ready() ) {
+			$remote_data = Bosta_Product_Sync::fetch_product_from_bosta( $bosta_id );
+			if ( is_array( $remote_data ) && ! empty( $remote_data['referenceId'] ) ) {
+				$ref    = trim( (string) $remote_data['referenceId'] );
+				$ref_id = ( strpos( $ref, 'WC-' ) === 0 ) ? intval( substr( $ref, 3 ) ) : intval( $ref );
+				if ( $ref_id > 0 && in_array( $ref_id, $sharing_ids, true ) ) {
+					$owner_id = $ref_id;
+				}
+			}
+		}
+
+		// 2. Fallback: oldest published product in the group, otherwise oldest post ID.
+		if ( $owner_id <= 0 ) {
+			foreach ( $sharing_ids as $candidate_id ) {
+				if ( get_post_status( $candidate_id ) === 'publish' ) {
+					$owner_id = $candidate_id;
+					break;
+				}
+			}
+			if ( $owner_id <= 0 ) {
+				$owner_id = $sharing_ids[0];
+			}
+		}
+
+		if ( $product_id === $owner_id ) {
+			return false;
+		}
+
+		// Current product is a clone carrying another product's _bosta_product_id — unlink it!
+		delete_post_meta( $product_id, self::META_BOSTA_PRODUCT_ID );
+		delete_post_meta( $product_id, self::META_VARIATION_MAP );
+
+		return true;
+	}
+
+	/**
 	 * Enhanced update of an existing product on Bosta.
 	 * Supports simple and variable products, maps variance IDs,
-	 * inherits parent stock for variations, deduplicates options, and cleans emojis.
+	 * inherits parent stock for variations, deduplicates options, cleans emojis,
+	 * self-heals duplicate _bosta_product_id conflicts, and auto-recreates missing Bosta products.
 	 *
 	 * @param WC_Product $product
 	 * @param int|string $bosta_product_id
 	 * @return array ['success' => bool, 'message' => string]
 	 */
 	public static function update_single_product_on_bosta( $product, $bosta_product_id ) {
+		if ( ! self::official_plugin_ready() ) {
+			return [ 'success' => false, 'message' => 'البلاجن الرسمية لبوسطة غير متاحة.' ];
+		}
+
 		$api_key = bosta_get_api_key();
 		if ( empty( $api_key ) ) {
 			return [ 'success' => false, 'message' => 'مفتاح API لبوسطة غير موجود.' ];
+		}
+
+		// Layer 2: Self-Healing Duplicate Guard — never overwrite another product's Bosta record
+		if ( self::unlink_if_duplicate_bosta_id( $product, $bosta_product_id ) ) {
+			if ( $product->get_status() === 'publish' ) {
+				return self::sync_single_product_to_bosta( $product );
+			}
+			return [
+				'success' => true,
+				'message' => 'تم فك ارتباط كود بوسطة المكرر من المنتج غير المنشور.',
+			];
 		}
 
 		$formatted = self::format_product_for_bosta( $product );
@@ -838,6 +943,32 @@ class BSI_Product_Sync {
 
 		$response = bosta_send_api_request( 'PUT', $url, $api_key, $body );
 
+		// Auto-recover if the product record was deleted on Bosta ("Product not found." / errorCode 16000)
+		$err_text = '';
+		if ( empty( $response['success'] ) ) {
+			$err_text = isset( $response['error'] ) ? (string) $response['error'] : '';
+		} elseif ( empty( $response['body']['success'] ) ) {
+			$err_text = isset( $response['body']['message'] ) ? (string) $response['body']['message'] : '';
+		}
+		$err_code = isset( $response['body']['errorCode'] ) ? intval( $response['body']['errorCode'] ) : 0;
+
+		if (
+			( empty( $response['success'] ) || empty( $response['body']['success'] ) ) &&
+			( stripos( $err_text, 'Product not found' ) !== false || $err_code === 16000 )
+		) {
+			delete_post_meta( $product->get_id(), self::META_BOSTA_PRODUCT_ID );
+			delete_post_meta( $product->get_id(), self::META_VARIATION_MAP );
+
+			if ( $product->get_status() === 'publish' ) {
+				return self::sync_single_product_to_bosta( $product );
+			}
+
+			return [
+				'success' => true,
+				'message' => 'تم مسح كود بوسطة القديم غير الموجود من المنتج غير المنشور.',
+			];
+		}
+
 		if ( empty( $response['success'] ) ) {
 			return [
 				'success' => false,
@@ -856,13 +987,114 @@ class BSI_Product_Sync {
 	}
 
 	/**
+	 * Strip Bosta metadata from a cloned WC_Product object BEFORE it is saved to the database.
+	 * Hooked to: woocommerce_product_duplicate_before_save
+	 *
+	 * @param WC_Product $duplicate Cloned product/variation object (unsaved).
+	 * @param WC_Product $product   Original product/variation object.
+	 */
+	public static function handle_product_duplicate_before_save( $duplicate, $product = null ) {
+		if ( ! ( $duplicate instanceof WC_Product ) ) {
+			return;
+		}
+
+		$duplicate->delete_meta_data( self::META_BOSTA_PRODUCT_ID );
+		$duplicate->delete_meta_data( self::META_VARIATION_MAP );
+		$duplicate->delete_meta_data( '_bosta_sku' );
+	}
+
+	/**
+	 * Ensure all Bosta metadata is purged from a newly duplicated product and all its child variations AFTER save.
+	 * Hooked to: woocommerce_product_duplicate
+	 *
+	 * @param WC_Product|int $duplicate Newly saved duplicate product.
+	 * @param WC_Product     $product   Original source product.
+	 */
+	public static function handle_product_duplicate_after_save( $duplicate, $product = null ) {
+		$dup_id = ( $duplicate instanceof WC_Product ) ? (int) $duplicate->get_id() : intval( $duplicate );
+		if ( $dup_id <= 0 ) {
+			return;
+		}
+
+		delete_post_meta( $dup_id, self::META_BOSTA_PRODUCT_ID );
+		delete_post_meta( $dup_id, self::META_VARIATION_MAP );
+		delete_post_meta( $dup_id, '_bosta_sku' );
+
+		$child_ids = [];
+		if ( ! ( $duplicate instanceof WC_Product ) || $duplicate->is_type( 'variable' ) ) {
+			$child_ids = ( $duplicate instanceof WC_Product ) ? $duplicate->get_children() : [];
+			if ( empty( $child_ids ) ) {
+				$child_ids = get_posts( [
+					'post_parent'    => $dup_id,
+					'post_type'      => 'product_variation',
+					'post_status'    => 'any',
+					'posts_per_page' => -1,
+					'fields'         => 'ids',
+				] );
+			}
+		}
+
+		foreach ( (array) $child_ids as $child_id ) {
+			$child_id = intval( $child_id );
+			if ( $child_id > 0 ) {
+				delete_post_meta( $child_id, self::META_BOSTA_PRODUCT_ID );
+				delete_post_meta( $child_id, self::META_VARIATION_MAP );
+				delete_post_meta( $child_id, '_bosta_sku' );
+			}
+		}
+	}
+
+	/**
+	 * Safe product deletion handler: deletes the product from Bosta ONLY if no other
+	 * WooCommerce post still shares the same _bosta_product_id.
+	 * Hooked to: before_delete_post
+	 *
+	 * @param int $post_id
+	 */
+	public static function handle_product_delete( $post_id ) {
+		$post_id = intval( $post_id );
+		if ( $post_id <= 0 || ! self::is_auto_sync_enabled() || ! self::official_plugin_ready() ) {
+			return;
+		}
+
+		if ( get_post_type( $post_id ) !== 'product' ) {
+			return;
+		}
+
+		$bosta_product_id = trim( (string) get_post_meta( $post_id, self::META_BOSTA_PRODUCT_ID, true ) );
+		if ( $bosta_product_id === '' ) {
+			return;
+		}
+
+		global $wpdb;
+		$other_posts_count = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(DISTINCT post_id)
+				 FROM {$wpdb->postmeta}
+				 WHERE meta_key = %s
+				   AND meta_value = %s
+				   AND post_id != %d",
+				self::META_BOSTA_PRODUCT_ID,
+				$bosta_product_id,
+				$post_id
+			)
+		);
+
+		if ( $other_posts_count > 0 ) {
+			return;
+		}
+
+		Bosta_Product_Sync::delete_product_from_bosta( $bosta_product_id );
+	}
+
+	/**
 	 * Real-time hook: handle WooCommerce new product creation.
 	 * Hooked to: woocommerce_new_product
 	 *
 	 * @param int $product_id
 	 */
 	public static function handle_product_create( $product_id ) {
-		if ( ! self::is_auto_sync_enabled() ) {
+		if ( ! self::is_auto_sync_enabled() || ! self::official_plugin_ready() ) {
 			return;
 		}
 
@@ -874,6 +1106,9 @@ class BSI_Product_Sync {
 		$bosta_id = get_post_meta( $product_id, self::META_BOSTA_PRODUCT_ID, true );
 		if ( empty( $bosta_id ) ) {
 			self::sync_single_product_to_bosta( $product );
+		} else {
+			// If created via import/clone with a pre-filled duplicate ID, run through self-healing guard
+			self::update_single_product_on_bosta( $product, $bosta_id );
 		}
 	}
 
@@ -884,7 +1119,7 @@ class BSI_Product_Sync {
 	 * @param int $product_id
 	 */
 	public static function handle_product_update( $product_id ) {
-		if ( ! self::is_auto_sync_enabled() ) {
+		if ( ! self::is_auto_sync_enabled() || ! self::official_plugin_ready() ) {
 			return;
 		}
 
