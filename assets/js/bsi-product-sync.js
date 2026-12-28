@@ -4,6 +4,7 @@
  *
  * @package BSI_Product_Sync
  * @since   1.2.0
+ * @version 3.1.0
  */
 
 (function($) {
@@ -83,6 +84,7 @@
     }
 
     var currentMode = 'stock';
+    var publishedTotal = 0;
 
     /**
      * Fetch sync statistics via AJAX and update UI cards
@@ -99,9 +101,28 @@
         }).done(function(res) {
             if (res && res.success && res.data) {
                 var d = res.data;
-                $('#bsi-total').text(Number(d.total).toLocaleString());
-                $('#bsi-synced').text(Number(d.synced).toLocaleString());
-                $('#bsi-pending').text(Number(d.pending).toLocaleString());
+                var pub  = d.publish || { total: d.total || 0, synced: d.synced || 0, unsynced: 0 };
+                var drf  = d.draft   || { total: 0, synced: 0, unsynced: 0 };
+                var prv  = d.private || { total: 0, synced: 0, unsynced: 0 };
+
+                publishedTotal = Number(pub.total) || 0;
+
+                $('#bsi-publish-total').text(Number(pub.total).toLocaleString());
+                $('#bsi-publish-synced').text(Number(pub.synced).toLocaleString());
+                $('#bsi-publish-unsynced').text(Number(pub.unsynced).toLocaleString());
+
+                $('#bsi-draft-total').text(Number(drf.total).toLocaleString());
+                $('#bsi-draft-synced').text(Number(drf.synced).toLocaleString());
+                $('#bsi-draft-unsynced').text(Number(drf.unsynced).toLocaleString());
+
+                $('#bsi-private-total').text(Number(prv.total).toLocaleString());
+                $('#bsi-private-synced').text(Number(prv.synced).toLocaleString());
+                $('#bsi-private-unsynced').text(Number(prv.unsynced).toLocaleString());
+
+                var allSynced = (typeof d.all_synced !== 'undefined')
+                    ? Number(d.all_synced)
+                    : (Number(pub.synced) + Number(drf.synced) + Number(prv.synced));
+                $('#bsi-all-synced').text(allSynced.toLocaleString());
 
                 var autoStatus = d.auto_sync_enabled ? cfg.i18n.autoEnabled : cfg.i18n.autoDisabled;
                 $('#bsi-auto-sync').text(autoStatus);
@@ -134,7 +155,7 @@
 
         $('#bsi-progress-bar').css('width', '0%');
         $('#bsi-progress-label').text(currentMode === 'stock' ? (cfg.i18n.syncingStock || cfg.i18n.syncing) : cfg.i18n.syncing);
-        $('#bsi-progress-counter').text('0 / ' + ($('#bsi-total').text() || '0'));
+        $('#bsi-progress-counter').text('0 / ' + publishedTotal.toLocaleString());
 
         // Start from offset 0
         processBatch(0);

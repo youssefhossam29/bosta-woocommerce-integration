@@ -18,7 +18,7 @@
  *
  * @package BSI_Product_Sync
  * @since   1.2.0
- * @version 3.0.1
+ * @version 3.1.0
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -335,6 +335,64 @@ class BSI_Product_Sync {
 	// AJAX: sync status
 	// ------------------------------------------------------------------
 
+	/**
+	 * Return product sync statistics grouped by post_status (publish, draft, private).
+	 *
+	 * @return array
+	 */
+	public static function get_sync_stats() {
+		global $wpdb;
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT p.post_status,
+				        COUNT(DISTINCT p.ID) AS total,
+				        COUNT(DISTINCT CASE WHEN pm.meta_value IS NOT NULL AND pm.meta_value != '' THEN p.ID END) AS synced
+				 FROM {$wpdb->posts} p
+				 LEFT JOIN {$wpdb->postmeta} pm
+				        ON p.ID = pm.post_id
+				       AND pm.meta_key = %s
+				 WHERE p.post_type = 'product'
+				   AND p.post_status IN ('publish', 'draft', 'private')
+				 GROUP BY p.post_status",
+				self::META_BOSTA_PRODUCT_ID
+			),
+			ARRAY_A
+		);
+
+		$breakdown = [
+			'publish' => [ 'total' => 0, 'synced' => 0, 'unsynced' => 0 ],
+			'draft'   => [ 'total' => 0, 'synced' => 0, 'unsynced' => 0 ],
+			'private' => [ 'total' => 0, 'synced' => 0, 'unsynced' => 0 ],
+		];
+
+		foreach ( (array) $rows as $row ) {
+			$st = isset( $row['post_status'] ) ? (string) $row['post_status'] : '';
+			if ( isset( $breakdown[ $st ] ) ) {
+				$t = (int) $row['total'];
+				$s = (int) $row['synced'];
+				$breakdown[ $st ] = [
+					'total'    => $t,
+					'synced'   => $s,
+					'unsynced' => max( 0, $t - $s ),
+				];
+			}
+		}
+
+		$all_synced = $breakdown['publish']['synced'] + $breakdown['draft']['synced'] + $breakdown['private']['synced'];
+
+		return [
+			'total'             => $breakdown['publish']['total'],
+			'synced'            => $breakdown['publish']['synced'],
+			'all_synced'        => $all_synced,
+			'publish'           => $breakdown['publish'],
+			'draft'             => $breakdown['draft'],
+			'private'           => $breakdown['private'],
+			'sync_enabled'      => self::is_auto_sync_enabled(),
+			'auto_sync_enabled' => self::is_auto_sync_enabled(),
+		];
+	}
+
 	public static function ajax_get_sync_status() {
 		check_ajax_referer( 'bsi_product_sync_nonce', 'nonce' );
 
@@ -342,23 +400,7 @@ class BSI_Product_Sync {
 			wp_send_json_error();
 		}
 
-		global $wpdb;
-		$total = (int) $wpdb->get_var(
-			"SELECT COUNT(*) FROM {$wpdb->posts}
-			 WHERE post_type = 'product' AND post_status = 'publish'"
-		);
-		$synced = (int) $wpdb->get_var(
-			"SELECT COUNT(DISTINCT post_id) FROM {$wpdb->postmeta}
-			 WHERE meta_key = '_bosta_product_id' AND meta_value != ''"
-		);
-
-		wp_send_json_success( [
-			'total'             => $total,
-			'synced'            => $synced,
-			'pending'           => max( 0, $total - $synced ),
-			'sync_enabled'      => self::is_auto_sync_enabled(),
-			'auto_sync_enabled' => self::is_auto_sync_enabled(),
-		] );
+		wp_send_json_success( self::get_sync_stats() );
 	}
 
 	// ------------------------------------------------------------------

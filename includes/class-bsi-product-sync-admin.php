@@ -10,6 +10,7 @@
  *
  * @package BSI_Product_Sync
  * @since   1.2.0
+ * @version 3.1.0
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -141,32 +142,58 @@ class BSI_Product_Sync_Admin {
 				</div>
 				<div class="bsi-card-body">
 					<div class="bsi-stats-grid">
-						<div class="bsi-stat">
-							<span class="dashicons dashicons-products bsi-stat-icon"></span>
-							<div>
-								<span class="bsi-stat-val" id="bsi-total">—</span>
-								<span class="bsi-stat-lbl"><?php esc_html_e( 'Total Products', 'bosta-woocommerce' ); ?></span>
-							</div>
-						</div>
 						<div class="bsi-stat bsi-stat--green">
-							<span class="dashicons dashicons-yes-alt bsi-stat-icon"></span>
-							<div>
-								<span class="bsi-stat-val" id="bsi-synced">—</span>
-								<span class="bsi-stat-lbl"><?php esc_html_e( 'Synced with Bosta', 'bosta-woocommerce' ); ?></span>
+							<div class="bsi-stat-top">
+								<span class="dashicons dashicons-yes-alt bsi-stat-icon"></span>
+								<div>
+									<span class="bsi-stat-val" id="bsi-publish-total">—</span>
+									<span class="bsi-stat-lbl"><?php esc_html_e( 'Published Products', 'bosta-woocommerce' ); ?></span>
+								</div>
+							</div>
+							<div class="bsi-stat-sub">
+								<span class="bsi-pill bsi-pill--synced"><?php esc_html_e( 'Synced:', 'bosta-woocommerce' ); ?> <strong id="bsi-publish-synced">—</strong></span>
+								<span class="bsi-pill bsi-pill--unsynced"><?php esc_html_e( 'Not Synced:', 'bosta-woocommerce' ); ?> <strong id="bsi-publish-unsynced">—</strong></span>
 							</div>
 						</div>
+
 						<div class="bsi-stat bsi-stat--orange">
-							<span class="dashicons dashicons-clock bsi-stat-icon"></span>
-							<div>
-								<span class="bsi-stat-val" id="bsi-pending">—</span>
-								<span class="bsi-stat-lbl"><?php esc_html_e( 'Pending Sync', 'bosta-woocommerce' ); ?></span>
+							<div class="bsi-stat-top">
+								<span class="dashicons dashicons-edit bsi-stat-icon"></span>
+								<div>
+									<span class="bsi-stat-val" id="bsi-draft-total">—</span>
+									<span class="bsi-stat-lbl"><?php esc_html_e( 'Draft Products', 'bosta-woocommerce' ); ?></span>
+								</div>
+							</div>
+							<div class="bsi-stat-sub">
+								<span class="bsi-pill bsi-pill--synced"><?php esc_html_e( 'Synced:', 'bosta-woocommerce' ); ?> <strong id="bsi-draft-synced">—</strong></span>
+								<span class="bsi-pill bsi-pill--unsynced"><?php esc_html_e( 'Not Synced:', 'bosta-woocommerce' ); ?> <strong id="bsi-draft-unsynced">—</strong></span>
 							</div>
 						</div>
+
+						<div class="bsi-stat bsi-stat--purple">
+							<div class="bsi-stat-top">
+								<span class="dashicons dashicons-lock bsi-stat-icon"></span>
+								<div>
+									<span class="bsi-stat-val" id="bsi-private-total">—</span>
+									<span class="bsi-stat-lbl"><?php esc_html_e( 'Private Products', 'bosta-woocommerce' ); ?></span>
+								</div>
+							</div>
+							<div class="bsi-stat-sub">
+								<span class="bsi-pill bsi-pill--synced"><?php esc_html_e( 'Synced:', 'bosta-woocommerce' ); ?> <strong id="bsi-private-synced">—</strong></span>
+								<span class="bsi-pill bsi-pill--unsynced"><?php esc_html_e( 'Not Synced:', 'bosta-woocommerce' ); ?> <strong id="bsi-private-unsynced">—</strong></span>
+							</div>
+						</div>
+
 						<div class="bsi-stat bsi-stat--blue">
-							<span class="dashicons dashicons-update bsi-stat-icon"></span>
-							<div>
-								<span class="bsi-stat-val" id="bsi-auto-sync">—</span>
-								<span class="bsi-stat-lbl"><?php esc_html_e( 'Real-Time Auto-Sync', 'bosta-woocommerce' ); ?></span>
+							<div class="bsi-stat-top">
+								<span class="dashicons dashicons-update bsi-stat-icon"></span>
+								<div>
+									<span class="bsi-stat-val bsi-stat-val--text" id="bsi-auto-sync">—</span>
+									<span class="bsi-stat-lbl"><?php esc_html_e( 'Real-Time Auto-Sync', 'bosta-woocommerce' ); ?></span>
+								</div>
+							</div>
+							<div class="bsi-stat-sub">
+								<span class="bsi-pill bsi-pill--info"><?php esc_html_e( 'Total Synced on Bosta:', 'bosta-woocommerce' ); ?> <strong id="bsi-all-synced">—</strong></span>
 							</div>
 						</div>
 					</div>
@@ -329,21 +356,36 @@ class BSI_Product_Sync_Admin {
 
 /* ── Stats grid ────────────────────────────────────────────────────── */
 .bsi-stats-grid {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
     gap: 16px;
 }
 .bsi-stat {
-    display: flex; align-items: center; gap: 14px;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
     background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
     padding: 16px; transition: box-shadow .2s;
 }
 .bsi-stat:hover { box-shadow: 0 4px 12px rgba(0,0,0,.06); }
+.bsi-stat-top { display: flex; align-items: center; gap: 12px; }
 .bsi-stat-icon { font-size: 28px !important; width: 28px !important; height: 28px !important; color: #94a3b8; }
 .bsi-stat--green .bsi-stat-icon { color: #10b981; }
 .bsi-stat--orange .bsi-stat-icon { color: #f59e0b; }
+.bsi-stat--purple .bsi-stat-icon { color: #8b5cf6; }
 .bsi-stat--blue .bsi-stat-icon { color: #0ea5e9; }
-.bsi-stat-val { display: block; font-size: 28px; font-weight: 700; color: #1e293b; line-height: 1; }
+.bsi-stat-val { display: block; font-size: 26px; font-weight: 700; color: #1e293b; line-height: 1.1; }
+.bsi-stat-val--text { font-size: 20px; }
 .bsi-stat-lbl { display: block; font-size: 12px; color: #64748b; margin-top: 4px; }
+.bsi-stat-sub {
+    display: flex; flex-wrap: wrap; gap: 6px;
+    padding-top: 10px; border-top: 1px solid #e2e8f0;
+}
+.bsi-pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11.5px; padding: 2px 8px; border-radius: 999px;
+    font-weight: 500;
+}
+.bsi-pill--synced { background: #dcfce7; color: #166534; }
+.bsi-pill--unsynced { background: #f1f5f9; color: #475569; }
+.bsi-pill--info { background: #e0f2fe; color: #075985; }
 
 /* ── Progress bar ──────────────────────────────────────────────────── */
 .bsi-progress-wrap { margin-bottom: 20px; }

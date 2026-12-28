@@ -1,8 +1,8 @@
-# Bosta & J&T WooCommerce Status & Returns Integration (v3.0.1)
+# Bosta & J&T WooCommerce Status & Returns Integration (v3.1.0)
 
 A comprehensive, production-ready integration plugin connecting **WooCommerce** with **Bosta** and **J&T Express Egypt** shipping services. Designed specifically for e-commerce operations in Egypt and the MENA region, it provides end-to-end automation for order lifecycle management, role-based status access, cash-on-delivery (COD) collection tracking, and Bosta customer return pickups — with **complete isolation** between Bosta and J&T Express workflows.
 
-**Current Version:** `3.0.1`
+**Current Version:** `3.1.0`
 
 ---
 
@@ -80,13 +80,13 @@ Official support for Bosta **Customer Return Pickup (Type 25)** deliveries:
 
 ---
 
-### 6. Product & Real-Time Stock Synchronization (v2.0 / v3.0.1)
+### 6. Product & Real-Time Stock Synchronization (v2.0 / v3.0.1 / v3.1.0)
 Advanced bidirectional synchronization between WooCommerce products and **Bosta API v2**:
 * **Batched Catalogue Migration:** Syncs hundreds of store products in safe, automated batches of 10 items with a live AJAX progress modal to eliminate gateway timeouts (504 errors).
 * **Instant Stock Decrement on Order:** Hooks into `woocommerce_product_set_stock` and `woocommerce_variation_set_stock` to immediately reflect stock changes caused by checkouts and returns on Bosta.
 * **Variable Products Support:** Resolves attributes (`optionsOrder`), maps individual variation IDs, sends targeted `editedVariances` updates, and automatically inherits parent stock for unassigned variants.
 * **0ms Fast Skip:** Automatically skips already-migrated products upon subsequent sync runs, saving server resources and API quota.
-* **Product Admin Integration:** Displays sync indicators, Bosta product links, and manual one-click sync buttons directly in the WooCommerce Products table and edit screens.
+* **Product Admin Integration & Status Breakdown Overview (v3.1.0):** Displays sync indicators, Bosta product links, manual one-click sync buttons, and a redesigned **Catalog Synchronization Overview** dashboard breaking down **Published**, **Draft**, and **Private** products (`Total`, `Synced`, `Not Synced`) alongside `Total Synced on Bosta` and `Real-Time Auto-Sync` status.
 * **Duplicate Product Isolation (v3.0.1):** Hooks into `woocommerce_product_duplicate_before_save` and `woocommerce_product_duplicate` to automatically strip `_bosta_product_id`, `_bosta_variation_ids_map`, and `_bosta_sku` from cloned products and child variations before/after save so duplicated products always receive an independent Bosta product ID upon publishing.
 * **Self-Healing Duplicate & Missing ID Recovery (v3.0.1):** Automatically detects and unlinks shared `_bosta_product_id` conflicts (even from external CSV/SQL imports) without overwriting the original Bosta product record, and auto-recovers from Bosta `Product not found.` (`errorCode: 16000`) responses by purging stale IDs and recreating the product seamlessly.
 * **Safe Trash Deletion & Single-Request Hook Override (v3.0.1):** Defers official `Bosta_Product_Sync` hook removal to `init` (priority `20`) to eliminate duplicate `PUT` API calls on product save, and guards `before_delete_post` so emptying trashed clones never deletes a Bosta product still referenced by another post.
@@ -175,6 +175,11 @@ apply_filters('bosta_state_mapping', $status_map);
 ---
 
 ## Changelog
+
+### Version 3.1.0 (2026-12-27)
+* **Added:** Redesigned **Catalog Synchronization Overview** in `Bosta > Bosta Product Sync` (`admin.php?page=bosta-product-sync`) with dedicated per-status breakdown cards for **Published**, **Draft**, and **Private** products (`Total`, `Synced`, `Not Synced`) plus `Total Synced on Bosta` under `Real-Time Auto-Sync`.
+* **Changed:** Replaced the separate total/synced queries in `BSI_Product_Sync::ajax_get_sync_status()` with a single grouped SQL query (`BSI_Product_Sync::get_sync_stats()`) for accurate per-status reporting and removed the legacy `Pending Sync` card.
+* **Updated:** Bumped plugin version to `3.1.0` and updated `assets/js/bsi-product-sync.js` to populate the new breakdown cards and preserve accurate published-product progress tracking during bulk sync.
 
 ### Version 3.0.1 (2026-12-27)
 * **Fixed:** Stripped `_bosta_product_id`, `_bosta_variation_ids_map`, and `_bosta_sku` automatically during WooCommerce **Duplicate Product** (`woocommerce_product_duplicate_before_save` & `woocommerce_product_duplicate`, including child variations) so cloned products never inherit the original product's Bosta record.
